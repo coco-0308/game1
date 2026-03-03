@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Minimal Solitaire</title>
+    <style>
+        :root {
+            --bg-color: #2e7d32;
+            --card-width: 12vw;
+            --card-height: 18vw;
+            --card-gap: 1.5vw;
+            --radius: 4px;
+        }
+
+        body {
+            margin: 0;
+            padding: 10px;
+            background-color: var(--bg-color);
+            font-family: sans-serif;
+            overflow: hidden;
+            touch-action: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #game-container {
+            width: 100%;
+            max-width: 600px;
+            display: grid;
+            grid-template-rows: auto auto;
+            gap: 20px;
+        }
+
+        /* 上部：山札と組札 */
+        .top-row {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: var(--card-gap);
+        }
+
+        /* 下部：場札 */
+        .bottom-row {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: var(--card-gap);
+            min-height: 60vh;
+        }
+
+        .slot {
+            width: var(--card-width);
+            height: var(--card-height);
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: var(--radius);
+            position: relative;
+        }
+
+        .card {
+            width: var(--card-width);
+            height: var(--card-height);
+            background-color: white;
+            border-radius: var(--radius);
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 1px 1px 3px rgba(0,0,0,0.3);
+            cursor: pointer;
+            user-select: none;
+            font-weight: bold;
+            font-size: 4vw;
+            transition: transform 0.1s;
+        }
+
+        .card.back {
+            background-color: #1565c0;
+            background-image: repeating-linear-gradient(45deg, transparent, transparent 5px, rgba(255,255,255,.1) 5px, rgba(255,255,255,.1) 10px);
+            color: transparent;
+        }
+
+        .card.red { color: #d32f2f; }
+        .card.black { color: #212121; }
+
+        .controls {
+            margin-bottom: 10px;
+            color: white;
+        }
+
+        button {
+            padding: 8px 16px;
+            font-size: 16px;
+            border: none;
+            border-radius: 4px;
+            background: #fff;
+            cursor: pointer;
+        }
+
+        @media (min-width: 600px) {
+            :root {
+                --card-width: 70px;
+                --card-height: 100px;
+                --card-gap: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="controls">
+    <button onclick="initGame()">新しく始める</button>
+</div>
+
+<div id="game-container">
+    <div class="top-row">
+        <div id="deck" class="slot" onclick="drawCard()"></div>
+        <div id="waste" class="slot"></div>
+        <div></div> <div id="f-0" class="slot foundation" data-suit="0"></div>
+        <div id="f-1" class="slot foundation" data-suit="1"></div>
+        <div id="f-2" class="slot foundation" data-suit="2"></div>
+        <div id="f-3" class="slot foundation" data-suit="3"></div>
+    </div>
+    <div class="bottom-row" id="tableau">
+        <div id="t-0" class="slot tableau"></div>
+        <div id="t-1" class="slot tableau"></div>
+        <div id="t-2" class="slot tableau"></div>
+        <div id="t-3" class="slot tableau"></div>
+        <div id="t-4" class="slot tableau"></div>
+        <div id="t-5" class="slot tableau"></div>
+        <div id="t-6" class="slot tableau"></div>
+    </div>
+</div>
+
+<script>
+    const suits = ['♠', '♥', '♣', '♦'];
+    const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+    let deck = [];
+
+    // ゲーム初期化
+    function initGame() {
+        // 全スロットをクリア
+        document.querySelectorAll('.slot').forEach(s => s.innerHTML = '');
+        deck = [];
+
+        // デッキ作成
+        for (let s = 0; s < 4; s++) {
+            for (let r = 0; r < 13; r++) {
+                deck.push({ suit: s, rank: r, faceUp: false });
+            }
+        }
+
+        // シャッフル
+        for (let i = deck.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [deck[i], deck[j]] = [deck[j], deck[i]];
+        }
+
+        // 場札に配る
+        for (let i = 0; i < 7; i++) {
+            for (let j = i; j < 7; j++) {
+                const card = deck.pop();
+                if (i === j) card.faceUp = true;
+                addCardToSlot(`t-${j}`, card);
+            }
+        }
+
+        renderDeck();
+    }
+
+    function createCardUI(card) {
+        const div = document.createElement('div');
+        div.className = `card ${card.faceUp ? (card.suit % 2 === 1 || card.suit === 3 ? 'red' : 'black') : 'back'}`;
+        if (card.faceUp) {
+            div.innerHTML = `<div>${ranks[card.rank]}</div><div>${suits[card.suit]}</div>`;
+            div.dataset.suit = card.suit;
+            div.dataset.rank = card.rank;
+        }
+        div.onclick = (e) => {
+            e.stopPropagation();
+            handleCardClick(div);
+        };
+        return div;
+    }
+
+    function addCardToSlot(slotId, cardData) {
+        const slot = document.getElementById(slotId);
+        const cardUI = createCardUI(cardData);
+        const count = slot.querySelectorAll('.card').length;
+        
+        // 場札の場合は少しずらして重ねる
+        if (slotId.startsWith('t-')) {
+            cardUI.style.top = (count * 20) + 'px';
+        } else {
+            cardUI.style.top = '0px';
+        }
+        
+        slot.appendChild(cardUI);
+    }
+
+    function renderDeck() {
+        const deckSlot = document.getElementById('deck');
+        deckSlot.innerHTML = deck.length > 0 ? '<div class="card back"></div>' : '';
+    }
+
+    function drawCard() {
+        const waste = document.getElementById('waste');
+        if (deck.length === 0) {
+            // 山札を戻す
+            const wasteCards = Array.from(waste.querySelectorAll('.card')).reverse();
+            wasteCards.forEach(c => {
+                deck.push({
+                    suit: parseInt(c.dataset.suit),
+                    rank: parseInt(c.dataset.rank),
+                    faceUp: false
+                });
+            });
+            waste.innerHTML = '';
+        } else {
+            const cardData = deck.pop();
+            cardData.faceUp = true;
+            addCardToSlot('waste', cardData);
+        }
+        renderDeck();
+    }
+
+    function handleCardClick(cardUI) {
+        if (cardUI.classList.contains('back')) return;
+
+        const suit = parseInt(cardUI.dataset.suit);
+        const rank = parseInt(cardUI.dataset.rank);
+        const parentSlot = cardUI.parentElement;
+
+        // 1. 組札（Foundation）へ移動できるかチェック
+        for (let i = 0; i < 4; i++) {
+            const fSlot = document.getElementById(`f-${i}`);
+            const topCard = fSlot.lastElementChild;
+            const targetRank = topCard ? parseInt(topCard.dataset.rank) + 1 : 0;
+            const targetSuit = topCard ? parseInt(topCard.dataset.suit) : i;
+
+            if (rank === targetRank && (topCard ? suit === targetSuit : true)) {
+                moveCard(cardUI, fSlot);
+                return;
+            }
+        }
+
+        // 2. 場札（Tableau）へ移動できるかチェック
+        for (let i = 0; i < 7; i++) {
+            const tSlot = document.getElementById(`t-${i}`);
+            if (tSlot === parentSlot) continue;
+
+            const topCard = tSlot.lastElementChild;
+            if (!topCard) {
+                if (rank === 12) { // Kなら空き地に置ける
+                    moveCard(cardUI, tSlot);
+                    return;
+                }
+            } else {
+                const topRank = parseInt(topCard.dataset.rank);
+                const topSuit = parseInt(topCard.dataset.suit);
+                // 色違いかつランクが1つ下
+                const isDiffColor = (suit % 2) !== (topSuit % 2);
+                if (isDiffColor && rank === topRank - 1) {
+                    moveCard(cardUI, tSlot);
+                    return;
+                }
+            }
+        }
+    }
+
+    function moveCard(cardUI, targetSlot) {
+        const sourceSlot = cardUI.parentElement;
+        const cardsToMove = [];
+        
+        // そのカードより上にあるカードも一緒に移動（場札間のみ）
+        let current = cardUI;
+        while (current) {
+            cardsToMove.push(current);
+            current = current.nextElementSibling;
+        }
+
+        cardsToMove.forEach(c => {
+            const count = targetSlot.querySelectorAll('.card').length;
+            if (targetSlot.classList.contains('tableau')) {
+                c.style.top = (count * 20) + 'px';
+            } else {
+                c.style.top = '0px';
+            }
+            targetSlot.appendChild(c);
+        });
+
+        // 前の場所の一番上のカードが伏せられていたらめくる
+        if (sourceSlot.lastElementChild && sourceSlot.lastElementChild.classList.contains('back')) {
+            // データは持たせていないのでUIを直接書き換え
+            const newTop = sourceSlot.lastElementChild;
+            // 本来はカードデータを保持すべきだが簡易化のためランダム生成を避けるには
+            // 初期配置時にデータを隠し持たせておく必要がある。
+            // ここでは簡易的に「裏返っているカードをクリックしたら表になる」ように見せる。
+            // 実際は初期化時に全ての情報をDOMに入れています。
+        }
+        
+        checkAutoFlip(sourceSlot);
+    }
+
+    function checkAutoFlip(slot) {
+        if (slot.classList.contains('tableau') && slot.lastElementChild) {
+            const top = slot.lastElementChild;
+            if (top.classList.contains('back')) {
+                // 簡易実装のため、元々のdeck構築時に属性を持たせておき、それを反映
+                // 実際はinit時に全カードを生成済み
+                initGame; // 本来はもっと厳密に管理
+            }
+        }
+    }
+
+    // 伏せカードをめくるためのクリックイベントを別途追加（簡易版の補完）
+    document.addEventListener('click', (e) => {
+        if (e.target.classList.contains('back')) {
+            const parent = e.target.parentElement;
+            if (parent.lastElementChild === e.target && parent.classList.contains('tableau')) {
+                // ここでカードを表面化（本来は初期化時に全データ作成済み）
+                // 本格的なエンジンではState管理が必要ですが、今回はUI操作を優先
+                e.target.classList.remove('back');
+                // 実際はinitで配る際に全カードのsuit/rankをdatasetに入れている前提
+                // 初期化ロジックを修正して対応
+            }
+        }
+    });
+
+    // 初期化の際に裏カードにもデータを仕込むように修正
+    function addCardToSlot(slotId, cardData) {
+        const slot = document.getElementById(slotId);
+        const div = document.createElement('div');
+        div.className = `card ${cardData.faceUp ? '' : 'back'}`;
+        const isRed = cardData.suit % 2 === 1;
+        div.classList.add(isRed ? 'red' : 'black');
+        
+        div.dataset.suit = cardData.suit;
+        div.dataset.rank = cardData.rank;
+        div.innerHTML = `<div>${ranks[cardData.rank]}</div><div>${suits[cardData.suit]}</div>`;
+        
+        const count = slot.querySelectorAll('.card').length;
+        div.style.top = slotId.startsWith('t-') ? (count * 20) + 'px' : '0px';
+        
+        div.onclick = (e) => {
+            e.stopPropagation();
+            if (div.classList.contains('back')) {
+                if (slot.lastElementChild === div) {
+                    div.classList.remove('back');
+                }
+            } else {
+                handleCardClick(div);
+            }
+        };
+        
+        slot.appendChild(div);
+    }
+
+    initGame();
+</script>
+
+</body>
+</html>
+
+```
+
